@@ -7,8 +7,6 @@ module unst_globals_mod
 ! ================
 !  constant param
 ! ================
-real(8), parameter :: pi = 3.14d0   ! pi
-real(8), parameter :: gg = 9.8d0    ! gravitational acceleration
 real(8), parameter :: th = 1.0d-3   ! Limit depth of movement
 real(8), parameter :: fita = 0.5d0  !
 real(8), parameter :: vr_maxfh_per = 0.2d0
@@ -17,7 +15,7 @@ real(8), parameter :: min_unstdt = 0.01d0
 real(8), parameter :: unst_cfl = 0.6d0
 
 ! =============
-!  time & step 
+!  time & step
 ! =============
 integer lkout, lpout
 real(8) unstdt, unsttime, timmax
@@ -69,7 +67,7 @@ real(8), allocatable :: dnox(:), dnoy(:)
 integer inls
 ! -- num of data --
 integer iqnum, iqin
-! -- qin param -- 
+! -- qin param --
 integer, allocatable :: inl(:)  ! link id or mesh id
 integer, allocatable :: lkyokai_dir(:)
 real(8), allocatable :: lkyokai_dx(:), lkyokai_dy(:)  ! link length

@@ -18,6 +18,8 @@
 
 module d1riv_cal_sub
     use d1riv_globals_mod
+    use math_constants_mod, only : rivpi => pi
+    use physics_constants_mod, only : rivgg => gravitational_acceleration
 
 contains
 !=====================================
@@ -26,7 +28,7 @@ contains
 !-------------------------------------
 ! equation of motion
 !-------------------------------------
-subroutine fractional_step_robust
+subroutine fractional_step_robust()
     implicit none
     integer :: n, i
     real(8) :: term_adv, term_pres, term_fric_coef
@@ -43,7 +45,7 @@ subroutine fractional_step_robust
     !!$omp private(current_h, current_a, current_r, current_rn, dh_dx)
     do n = 2, ndan
         if((ntype_1d(n)==1) .or. (ntype_1d(n)==-2) .or. (ntype_1d(n)==-4) .or.&
-            (ntype_1d(n)==3) .or. (ntype_1d(n)==100)) cycle 
+            (ntype_1d(n)==3) .or. (ntype_1d(n)==100)) cycle
 
         ! set local
         current_a  = a_1d(n)
@@ -81,14 +83,14 @@ subroutine fractional_step_robust
         term_pres = 0.0d0
         term_fric_coef = 0.0d0
         if((current_a >= tha_1d) .and. (current_r > 1.0d-6)) then
-            
+
             ! 1. Pressure Explicit
             dh_dx = (h_1d(n) - h_1d(n-1)) / dx_1d(n)
             term_pres = rivgg * current_a * dh_dx
 
-            ! 2. Friction Semi-Implicit           
+            ! 2. Friction Semi-Implicit
             ! K
-            if (abs(vv_1d(n)) > 1.0d-10) then
+            if (abs(tmp_v) > 1.0d-10) then  ! 修正: 連成版 v.1.0.6 と同じ
                  term_fric_coef = rivgg * (current_rn**2) * abs(tmp_v) / (current_r**(4.0d0/3.0d0))
             else
                  term_fric_coef = 0.0d0
@@ -120,7 +122,7 @@ end subroutine fractional_step_robust
 !   pumpq_1d(ndan): ポンプ流量/cross-sectional pump q
 !   sluiceq_1d(ndan): 樋門流量/cross-sectional sluice q
 !--------------------------------------------------------------------------
-subroutine sub_flow_1d
+subroutine sub_flow_1d()
     implicit none
 
     integer :: n, i
@@ -132,9 +134,7 @@ subroutine sub_flow_1d
     ! sum sub qin
     !$omp parallel do default(shared), private(n)
     do n = 1, ndan
-        subq_all(n) = subq_all(n) + &
-                      (tributaryq_1d(n) + breakq_1d(n) + weirq_1d(n) + &
-                       pumpq_1d(n) + sluiceq_1d(n)) / rivdt
+        subq_all(n) = breakq_1d(n) + weirq_1d(n) + pumpq_1d(n) + sluiceq_1d(n)
     enddo
     !$omp end parallel do
 
@@ -204,11 +204,11 @@ subroutine sub_flow_1d
                             q_1d(sub_d1) * (vv_1d(ups_d1) - vv_1d(sub_d1))) / dx_1d(ups_d1)
                 endif
             endif
-        
+
             tmp_q = q_1d(sub_d1) - term_adv * rivdt
             if (a_1d(cnt_d1) > tha_1d) tmp_v = tmp_q/a_1d(cnt_d1)
             ! ----------
-        
+
             ! Step 2 ---
             if((a_1d(cnt_d1) >= tha2_1d) .and. (r_1d(cnt_d1) > 1.0d-6)) then
                 term_pres = rivgg * a_1d(cnt_d1) * (h_1d(cnt_d1) - h_1d(dns_d1)) / dx_1d(sub_d1)
@@ -221,17 +221,15 @@ subroutine sub_flow_1d
                 q_1d(sub_d1) = tmp_q
             endif
             subq_all(main_d1) = subq_all(main_d1) + q_1d(sub_d1) * coef
-            tributaryq_1d(main_d1) = tributaryq_1d(main_d1) + q_1d(sub_d1) * coef
-            ! ----------
         enddo
     endif
 
 end subroutine sub_flow_1d
 
 ! ------------------------
-!  equation of continuity 
+!  equation of continuity
 ! ------------------------
-subroutine continuous_1d
+subroutine continuous_1d()
     implicit none
 
     integer n, i
@@ -261,7 +259,7 @@ subroutine continuous_1d
         endif
 
         ! replace_1dへ移動 v.1.0.6
-        ! call interp_a_1d(n)        
+        ! call interp_a_1d(n)
 
         ! if(a_1d(n) > tha_1d) then
         !     vv_1d(n) = q_1d(n) / a_1d(n)
@@ -274,7 +272,7 @@ subroutine continuous_1d
 
 end subroutine continuous_1d
 
-subroutine replace_1d
+subroutine replace_1d()
     implicit none
 
     integer :: n
@@ -307,7 +305,7 @@ subroutine interp_a_1d(n)
     integer, intent(in) :: n
     integer :: i
     real(8) :: coef
-    
+
     if(a_1d(n) >= a_table(n_tbl(n),n)) then
         coef = (a_1d(n) - a_table(n_tbl(n)-1,n)) / &
                 (a_table(n_tbl(n),n) - a_table(n_tbl(n)-1,n))
@@ -353,7 +351,7 @@ subroutine interp_h_1d(n)
     integer, intent(in) :: n
     integer :: i
     real(8) :: coef
-    
+
     if(h_1d(n) >= h_table(n_tbl(n),n)) then
         coef = (h_1d(n) - h_table(n_tbl(n)-1,n)) / &
                 (h_table(n_tbl(n),n) - h_table(n_tbl(n)-1,n))
@@ -387,14 +385,14 @@ subroutine interp_h_1d(n)
             endif
         enddo
     endif
-        
+
 end subroutine interp_h_1d
 
 !----------------------------------------------
 ! Culculate inflow or outflow on the boundares
 !----------------------------------------------
 ! downstream
-subroutine h_bound_1d
+subroutine h_bound_1d()
     implicit none
 
     integer :: n, i
@@ -410,10 +408,10 @@ subroutine h_bound_1d
             call interp_h_1d(b_idx_1d(n))
         endif
     enddo
-    
+
 end subroutine h_bound_1d
 
-subroutine q_bound_1d
+subroutine q_bound_1d()
     implicit none
 
     integer :: n, i
@@ -428,7 +426,7 @@ subroutine q_bound_1d
             up_q_1d(n) = min(tmp_q, -0.1d0)
         endif
     enddo
-    
+
 end subroutine q_bound_1d
 
 end module d1riv_cal_sub
@@ -441,40 +439,11 @@ contains
 !=====================================
 ! connect 1d - 2d
 !=====================================
-! ---------------------
-!  honma weir equation added by d.baba, supported by CJS
-! ---------------------
-subroutine honma_weir(h1,h2,rivb,q0)
-    implicit none
-    real(8), intent(in) :: h1
-    real(8), intent(in) :: h2
-    real(8), intent(in) :: rivb
-    real(8), intent(out) :: q0
-    real(8) arg
-
-    arg = 0.0d0
-    q0 = 0.0d0
-    if (h1 == h2) then
-        q0 = 0.0d0
-    elseif(h2*3.0d0 < h1*2.0d0) then
-        ! kanzen
-        q0 = 0.35d0 * rivb * h1 * sqrt(2.0d0*rivgg*h1)
-    else
-        arg = h1 - h2
-        ! moguri
-        if(arg>0.0d0) then
-            q0 = 0.91d0 * rivb * h2 * sqrt(2.0d0*rivgg*(h1-h2))
-        else
-            q0 = 0.0d0
-        endif
-    endif
-
-end subroutine honma_weir
-
 ! ------------------
 !  weir calculation
 ! ------------------
-subroutine weir_equation
+subroutine weir_equation()
+    use unst_weir, only : honma_weir
     implicit none
     real(8) inlandh, tmp_h1, tmp_h2, h1, h2, wir_inout, q0
     real(8) :: total_out_vol, available_vol, limit_ratio
@@ -486,9 +455,10 @@ subroutine weir_equation
     weirq_1d = 0.0d0
     weirq_l_1d = 0.0d0
     weirq_r_1d = 0.0d0
-    !$omp parallel do default(shared) &
-    !$omp private(i, n, inlandh, tmp_h1, tmp_h2, h1, h2) &
-    !$omp private(wir_inout, q0, total_out_vol, available_vol, limit_ratio)
+    ! 修正: 複数の断面が同じメッシュにつながると riv_eq の加算が競合するため、並列化しない（連成版と同じ）
+    !!$omp parallel do default(shared) &
+    !!$omp private(i, n, inlandh, tmp_h1, tmp_h2, h1, h2) &
+    !!$omp private(wir_inout, q0, total_out_vol, available_vol, limit_ratio)
     do n = 1, ndan
         ! left levee
         if(ncnct_1d2d(1,n)/=0 .and. w_alpha_1d(1,n) > 0.0d0 .and. bktype_1d(1,n)/=1) then
@@ -513,7 +483,7 @@ subroutine weir_equation
                     wir_inout = -1.0d0
                 endif
                 if ((inlandh - inland_1d(1,n)) > th .or. (h_1d(n) - rbed_1d(n)) > thd_1d ) then
-                    call honma_weir(h1, h2, weir_dx_1d(n), q0)
+                    call honma_weir(h1, h2, weir_dx_1d(n) - breach_dx_1d(1,n), q0)
                     if (q0 > 0.0d0) weirq_l_1d(n) = wir_inout * w_alpha_1d(1,n) * q0 * w_angle_1d(n)  ! * rivdt
                 else
                     weirq_l_1d(n) = 0.0d0
@@ -546,7 +516,7 @@ subroutine weir_equation
                     wir_inout = -1.0d0
                 endif
                 if ((inlandh - inland_1d(2,n)) > th .or. (h_1d(n) - rbed_1d(n)) > thd_1d ) then
-                    call honma_weir(h1, h2, weir_dx_1d(n), q0)
+                    call honma_weir(h1, h2, weir_dx_1d(n) - breach_dx_1d(2,n), q0)
                     if (q0 > 0.0d0) weirq_r_1d(n) = wir_inout * w_alpha_1d(2,n) * q0 * w_angle_1d(n)  ! * rivdt
                 else
                     weirq_r_1d(n) = 0.0d0
@@ -557,7 +527,7 @@ subroutine weir_equation
         endif
 
         weirq_1d(n) = weirq_l_1d(n) + weirq_r_1d(n)
-        
+
         ! Volume check
         if (weirq_1d(n) < 0.0d0) then
             total_out_vol = abs(weirq_1d(n)) * rivdt
@@ -578,40 +548,40 @@ subroutine weir_equation
         if (ncnct_1d2d(1,n)/=0 .and. cnct_1d2d_idx(1,1,n)/=0) then
             riv_eq(cnct_1d2d_idx(1,1,n)) = riv_eq(cnct_1d2d_idx(1,1,n)) - weirq_l_1d(n)
         endif
-        if ((ncnct_1d2d(2,n)==0 .or. cnct_1d2d_idx(2,1,n)==0)) then
+        if ((ncnct_1d2d(2,n)/=0 .and. cnct_1d2d_idx(2,1,n)/=0)) then
             riv_eq(cnct_1d2d_idx(2,1,n)) = riv_eq(cnct_1d2d_idx(2,1,n)) - weirq_r_1d(n)
         endif
     enddo
-    !$omp end parallel do
-    
+    !!$omp end parallel do
+
 end subroutine weir_equation
 
 ! ----------------------------------------------
 !  inflow 1D -> 2D
 ! ----------------------------------------------
-subroutine calc_2d_to_1d_inflow
+subroutine calc_2d_to_1d_inflow()
     implicit none
     integer :: n, ii, me_2d
     real(8) :: h_1d_v, h_2d_v, h_diff, dist_x, flux_q
     real(8) :: manning_coef, area_eff, radius_eff
-    
+
     do n = 1, nbound_1d
         ii = b_idx_1d(n)
         if(ntype_1d(ii)/=-1) cycle  ! 上流端のみ
-        
+
         me_2d = b_upme_1d(n)
         if(me_2d == 0) cycle
-        
+
         h_1d_v = h_1d(ii)
         h_2d_v = unsth(me_2d) + baseo(me_2d)
-        
+
         flux_q = 0.0d0
-        
+
         ! 2D(unsth+baseo) > 1D(h_1d)
         if (h_2d_v > h_1d_v + th) then  ! safety(th)
             h_diff = h_2d_v - h_1d_v
             dist_x = dx_1d(ii) * 0.5d0
-            
+
             if(a_1d(ii) > tha_1d) then
                 area_eff = a_1d(ii)
                 radius_eff = r_1d(ii)
@@ -622,12 +592,12 @@ subroutine calc_2d_to_1d_inflow
                 radius_eff = r_table(2, ii)
                 manning_coef = rn_table(2, ii)
             endif
-            
+
             ! Manning
             if(manning_coef > 0.0d0 .and. radius_eff > 0.0d0) then
                 flux_q = area_eff * (1.0d0/manning_coef) * &
                          (radius_eff**(2.0d0/3.0d0)) * sqrt(h_diff/dist_x)
-                
+
                 ! 発散する場合は有効, 原則コメントアウト
                 ! limit(default 70%)
                 !if(unsth(me_2d) > th) then
@@ -635,82 +605,82 @@ subroutine calc_2d_to_1d_inflow
                 !endif
             endif
         endif
-        
+
         ! set
         up_q_1d(n) = -flux_q
-        
+
         riv_eq(me_2d) = riv_eq(me_2d) - flux_q
-        
+
     enddo
-    
+
 end subroutine calc_2d_to_1d_inflow
 
 ! --------------------
 !  discharge 1d -> 2d
 ! --------------------
-subroutine calc_1d_to_2d_outflow
+subroutine calc_1d_to_2d_outflow()
     implicit none
     integer :: n, ii, me_2d
     real(8) :: h_1d_v, h_2d_v, h_diff, dist_x
     real(8) :: area_eff, radius_eff, flux_q
-    
+
     do n = 1, nbound_1d
         ii = b_idx_1d(n)
         if(ntype_1d(ii)/=100) cycle
-        
+
         me_2d = b_dome_1d(n)
         if(me_2d == 0) cycle
-        
+
         h_1d_v = h_1d(ii)
         h_2d_v = unsth(me_2d) + baseo(me_2d)
-        
+
         flux_q = 0.0d0
-        
+
         ! 1D(h_1d) > 2D(unsth+baseo)
         if (h_1d_v > h_2d_v) then
             h_diff = h_1d_v - h_2d_v
             dist_x = dx_1d(ii)
             if(dist_x<=0.0d0) dist_x = dx_1d(ii+1)
-            
+
             if(h_1d_v - rbed_1d(ii) > thd_1d .and. a_1d(ii) > tha_1d) then
                 ! Manning
                 flux_q = -a_1d(ii) * (1.0d0/rn_1d(ii)) * &
                          (r_1d(ii)**(2.0d0/3.0d0)) * sqrt(h_diff/dist_x)
-                
+
                 ! 発散する場合は有効, 原則コメントアウト
                 ! discharge limit(default 70%)
                 !flux_q = min(flux_q, 0.7d0*a_1d(ii)*dx_1d(ii)/rivdt)
             endif
-            
+
         ! 2D(h_1d) > 1D(unsth+baseo)
         else if (h_2d_v > h_1d_v) then
             h_diff = h_2d_v - h_1d_v
             dist_x = dx_1d(ii)
             if(dist_x<=0.0d0) dist_x = dx_1d(ii+1)
-            
+
             if(unsth(me_2d) > th) then
                 area_eff = min(a_1d(ii), b_1d(ii)*unsth(me_2d))
                 if(area_eff < tha_1d) area_eff = tha_1d
-                
+
                 radius_eff = area_eff / (b_1d(ii) + 2.0d0*unsth(me_2d))
-                
+
                 flux_q = area_eff * (1.0d0/rn_1d(ii)) * &
                          (radius_eff**(2.0d0/3.0d0)) * sqrt(h_diff/dist_x)
-                
+
                 ! 発散する場合は有効, 原則コメントアウト
                 ! discharge limit(default 70%)
                 !flux_q = max(flux_q, -0.7d0*unsth(me_2d)*smesh(me_2d)/rivdt)
             endif
         endif
-        
+
         ! set boundary data
         b_data_1d(1, n) = h_2d_v
         b_data_1d(2, n) = h_2d_v
-         
+
         riv_eq(me_2d) = riv_eq(me_2d) - flux_q
-        
+
     enddo
-    
+
 end subroutine calc_1d_to_2d_outflow
 
 end module unst_cnct_1d2d
@@ -719,23 +689,29 @@ module unst_1d_main
     use d1riv_globals_mod
     use d1riv_cal_sub
     use unst_cnct_1d2d
+    use d1riv_breach, only : breach_update
+    use physics_constants_mod, only : gg => gravitational_acceleration
     implicit none
-    
-contains    
 
-subroutine unstdt_adapt_1d
+contains
+
+subroutine unstdt_adapt_1d()
     integer n
     real(8) tmph, tmp_sp, tmp_unstdt, tmp_mindt
+    ! 断面 n の前後の区間の長さのうち短いほう (m)
+    real(8) tmp_dx
 
     tmp_mindt = d1maxdt
     tmp_unstdt = rivdt
-    !!$omp parallel do default(shared), private(n, tmph, tmp_sp, tmp_unstdt), reduction(min: tmp_mindt) 
+    !!$omp parallel do default(shared), private(n, tmph, tmp_sp, tmp_unstdt, tmp_dx), reduction(min: tmp_mindt)
     do n = 2, ndan
         tmph = h_1d(n)-h_table(1,n)
-        if(tmph>thd_1d) then
+        tmp_dx = min(dx_1d(n), dx_1d(n-1))
+        ! 修正: 下流端の断面では dx_1d が 0 になる場合があるため、時間刻みの制約に含めない（連成版と同じ）
+        if(tmph>thd_1d .and. tmp_dx>0.0d0) then
             tmp_sp = 1.0d-4
             tmp_sp = max(tmp_sp, (abs(vv_1d(n)) + sqrt(gg*tmph)))
-            tmp_mindt = min(dx_1d(n), dx_1d(n-1))/tmp_sp
+            tmp_mindt = min(tmp_mindt, tmp_dx/tmp_sp)
         endif
     enddo
     !!$omp end parallel do
@@ -757,16 +733,16 @@ subroutine d1riv_main(step, t, tdelta)
         rivdt = tdelta
     endif
 
-    call weir_equation
-    call h_bound_1d
-    call fractional_step_robust
-    call sub_flow_1d
-    call q_bound_1d
+    call breach_update(unsttime_r)
+    call weir_equation()
+    call h_bound_1d()
+    call fractional_step_robust()
+    call sub_flow_1d()
+    call q_bound_1d()
     if(step==2) q_1d = 0.5d0 * (q_n_1d + q_1d)
-    if(step==2) subq_all = 0.5d0 * (subq_n_all + subq_n_all)
-    call continuous_1d
+    call continuous_1d()
     if(step==2) a_1d = 0.5d0 * (a_n_1d + a_1d)
-    call replace_1d
+    call replace_1d()
     subq_all = 0.0d0  ! reset
 
 end subroutine d1riv_main
@@ -787,12 +763,12 @@ subroutine d1riv_spinup(delta_t)
     if (d1_spin_ups>0.0d0) then
         write(*,*) 'Sipn up 1d river -- '
         do while(d1_spin_ups>=unsttime_r+rivdt)
-            call h_bound_1d
-            call fractional_step_robust
-            call sub_flow_1d
-            call q_bound_1d
-            call continuous_1d
-            call replace_1d
+            call h_bound_1d()
+            call fractional_step_robust()
+            call sub_flow_1d()
+            call q_bound_1d()
+            call continuous_1d()
+            call replace_1d()
             subq_all = 0.0d0  ! reset
             unsttime_r = unsttime_r + rivdt
         enddo

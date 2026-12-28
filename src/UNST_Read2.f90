@@ -13,11 +13,13 @@
 !                   =-4:合流(逆流防止樋門あり)支川/tributary(stop back water)-sub
 !                   =100:下流端(2次元との接続)/downstream(connect-2D)
 ! > ローカル変数/local variable
-!   
+!
 !--------------------------------------------------------------------------------
 
 module unst_d1riv_read
     use d1riv_globals_mod
+    use math_constants_mod, only : rivpi => pi
+    use physics_constants_mod, only : rivgg=> gravitational_acceleration
 
 contains
 
@@ -157,7 +159,7 @@ subroutine d1rivdat(timmax, dtq, mesh, baseo, frivcntl)
     allocate(depth_1d(ndan))
     allocate(rbed_1d(ndan), rzmax_1d(ndan))
     allocate(dan_record(ndan))
-    allocate(q_n_1d(ndan), a_n_1d(ndan), subq_n_all(ndan))
+    allocate(q_n_1d(ndan), a_n_1d(ndan))
     ! - - -
     allocate(n_tbl(ndan))
     ! - - -
@@ -174,6 +176,8 @@ subroutine d1rivdat(timmax, dtq, mesh, baseo, frivcntl)
     ! - - -
     allocate(bktype_1d(2,ndan))  ! development
     bktype_1d = 0
+    allocate(breach_dx_1d(2,ndan))
+    breach_dx_1d = 0.0d0
     ! ------------
 
     ! set upstream-downstream id
@@ -264,7 +268,7 @@ subroutine d1rivdat(timmax, dtq, mesh, baseo, frivcntl)
         enddo
 
         call d1riv_table(foudan_table)
-    
+
     else
         read(foudan_unit, *) max_tbl
         allocate(h_table(max_tbl, ndan), a_table(max_tbl, ndan))
@@ -333,7 +337,7 @@ subroutine d1rivdat(timmax, dtq, mesh, baseo, frivcntl)
                     b_data_1d(1,n) = 0.10d0
                 elseif(ntype_1d(b_idx_1d(n))==1 .or. ntype_1d(b_idx_1d(n))==100) then
                     read(fbound_unit, *) b_dome_1d(n)
-                    b_data_1d(1,n) = rbed_1d(b_idx_1d(n)) + thd_1d                    
+                    b_data_1d(1,n) = rbed_1d(b_idx_1d(n)) + thd_1d
                 endif
             endif
             b_data_1d(nb_data+1,n) = b_data_1d(nb_data,n)
@@ -360,7 +364,7 @@ subroutine d1rivdat(timmax, dtq, mesh, baseo, frivcntl)
 
     allocate(cnct_1d2d_idx(2,max(max_ncnct_1d2d,1),ndan))
     cnct_1d2d_idx = 0
-    
+
     if (max_ncnct_1d2d/=0) then
         read(f1d2d_unit, *)
         do n = 1, ndan
@@ -369,7 +373,7 @@ subroutine d1rivdat(timmax, dtq, mesh, baseo, frivcntl)
             else
                 read(f1d2d_unit, *) idummy, rdummy, rdummy, idummy, idummy, &
                                     (cnct_1d2d_idx(1,i,n), i=1, ncnct_1d2d(1,n)), &
-                                    (cnct_1d2d_idx(2,j,n), j=1, ncnct_1d2d(1,n))
+                                    (cnct_1d2d_idx(2,j,n), j=1, ncnct_1d2d(2,n))
                 sum_inland_bs_r = 0.0d0
                 sum_inland_bs_l = 0.0d0
                 do k = 1, ncnct_1d2d(1,n)
@@ -454,7 +458,7 @@ subroutine d1riv_table(foudan_table)
                 ! set distance
                 tmp_dx = dan_x(j+1,n) - dan_x(j,n)
                 tmp_dz = dan_z(j+1,n) - dan_z(j,n)
-            
+
                 if(l_point_wd .and. r_point_wd) then
                     ! below water level (left and right)
                     ! area of river[m2]
@@ -470,7 +474,7 @@ subroutine d1riv_table(foudan_table)
                         tmp_rn_s = tmp_rn_s + &
                                    (dan_rn(j,n)**(3.0d0/2.0d0)) * tmp_s
                     endif
-                
+
                 elseif(l_point_wd .or. r_point_wd) then
                     if(abs(tmp_dz) < 0.00001d0) cycle
                     if(l_point_wd) then
@@ -516,7 +520,7 @@ subroutine d1riv_table(foudan_table)
                     ! above water level
                     cycle
                 endif
-            
+
                 a_table(i,n) = a_table(i,n) + tmp_a
                 s_table(i,n) = s_table(i,n) + tmp_s
                 if(composit_rn==1) then
@@ -527,7 +531,7 @@ subroutine d1riv_table(foudan_table)
                             rn_table(i,n) = dan_rn(1,n)
                         endif
                     else
-                        write(*,*) ' UNST2D - WARNING : id ', n, ' - roughness is invaild value, replace 0.03d0.' 
+                        write(*,*) ' UNST2D - WARNING : id ', n, ' - roughness is invaild value, replace 0.03d0.'
                     endif
                 endif
             enddo
@@ -536,7 +540,7 @@ subroutine d1riv_table(foudan_table)
             if(s_table(i,n) > 0.0d0) r_table(i,n) = a_table(i,n) / s_table(i,n)
         enddo
     enddo
-    
+
     deallocate(s_table)
     deallocate(dan_x, dan_z, dan_rn)
 
@@ -591,7 +595,7 @@ subroutine d1riv_table(foudan_table)
             else
                 w_angle_1d(n) = 1.0d0
             endif
-        case default  ! else 
+        case default  ! else
             dx_1d(n) = kp_1d(n) - kp_1d(n-1)
             weir_dx_1d(n) = ((kp_1d(n+1) - kp_1d(n)) + dx_1d(n))*0.5d0
             if (rbed_1d(n) > rbed_1d(n-1)) tmp_angle = dx_1d(n) / (rbed_1d(n) - rbed_1d(n-1))
@@ -605,7 +609,7 @@ subroutine d1riv_table(foudan_table)
 
     ! check
     open(newunit=foudan_table_unit, file = foudan_table, action = 'write')
-    write(foudan_table_unit,'(i10)') max_tbl 
+    write(foudan_table_unit,'(i10)') max_tbl
     write(foudan_table_unit,*) '          WL(m)  AREA(m2) RADIUS(m)  WIDTH(m) ROUGHNESS '
     do n = 1, ndan
         write(foudan_table_unit,'(2f10.3, i5, 3f10.2)') kp_1d(n), dx_1d(n), n_tbl(n), crown_1d(1,n), crown_1d(2,n), w_angle_1d(n)
@@ -616,7 +620,7 @@ subroutine d1riv_table(foudan_table)
     close(foudan_table_unit)
 
     write(*,*) '    * Finish Calculating 1D hydraulic tables.'
-    
+
 end subroutine d1riv_table
 
 subroutine read_oudan_header(line, kp, r)
@@ -653,9 +657,9 @@ subroutine read_oudan_header(line, kp, r)
     kp = kp * 1000.0d0  ! km -> m
     ! out: num of point
     if (len_trim(adjustl(tmp_value(7))) /= 0) read(tmp_value(7), *) r
-    
+
     deallocate(tmp_value)
-    
+
 end subroutine read_oudan_header
 
 subroutine read_oudan_data(line, xc, zc, r)
@@ -675,7 +679,7 @@ subroutine read_oudan_data(line, xc, zc, r)
         read(tmp_value,*,iostat=ios) idummy, xc, zc
         r = 0.030d0
     endif
-    
+
 end subroutine read_oudan_data
 
 subroutine d1rivinitiald(d2dt, unst_cfl)
@@ -684,7 +688,7 @@ subroutine d1rivinitiald(d2dt, unst_cfl)
     integer finit_unit
     integer i, ii, n, idummy, init_type
     real(8) init_depth
-    
+
     d1maxdt = d2dt
     d1_cfl = unst_cfl
 
@@ -709,7 +713,6 @@ subroutine d1rivinitiald(d2dt, unst_cfl)
     up_q_1d = 0.0d0
     q_n_1d = 0.0d0
     a_n_1d = 0.0d0
-    subq_n_all = 0.0d0
 
     open(newunit=finit_unit, file = finit, action = 'read')
     ii = 1
