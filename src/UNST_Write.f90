@@ -49,7 +49,8 @@ contains
         write(unit_num, 1040) unsttime
         do me = 1, nhp
             do i = 1, 72000
-                if(dhp(i,me) > 0.0d0) write(unit_num, 1041) i, dhp(i,me), me
+                ! 修正: dhp は RK2 の2段分が加算されているため、実水量 [m3] は 1/2
+                if(dhp(i,me) > 0.0d0) write(unit_num, 1041) i, 0.5d0*dhp(i,me), me
             enddo
         enddo
     1040 format(' time=', f8.0, '(s)')
@@ -65,7 +66,7 @@ contains
         real(8), intent(in) :: d1(dnum), d2(dnum), d3(dnum), d4(dnum), d5(dnum), &
                                 d6(dnum), d7(dnum)
         integer :: i
-        
+
         write(unit_num, 2111) unsttime
         do i = 1, dnum
             !write(unit_num, 2112) i, hs(i), qs(i), qys(i)
@@ -86,8 +87,25 @@ contains
     !------------------
     ! Open Output file
     !------------------
-    subroutine open_unst_output_files
+    ! リスタート時の再開失敗を呼び出し元に伝えるため、ios と message を返します。
+    ! 通常実行では、既存の挙動のままです (iostat は確認しません)。
+    !   ios: ステータス コード (正常終了なら 0) / The status code (0 on success)
+    !   message: 診断メッセージ (リスタート機能で再開する場合のみ) / Diagnostics message
+    subroutine open_unst_output_files(ios, message)
+        use unst_restart_write, only : restart_write_active
         implicit none
+        integer, intent(out) :: ios
+        character(len=*), intent(out) :: message
+
+        ios = 0
+        message = ''
+
+        ! リスタート機能で再開する場合は、元の出力ファイルを再開時刻までに切り詰めて
+        ! 追記する (または新規ディレクトリへ出力する) ため、別の手続きで開きます。
+        if (restart_write_active()) then
+            call open_unst_output_files_restart(ios, message)
+            return
+        endif
 
         ! output file set
         open(newunit = fh_unit, file = fh, action = 'write')
@@ -116,10 +134,113 @@ contains
 
     end subroutine open_unst_output_files
 
+    !------------------------------------
+    ! Open Output file (restart)
+    !------------------------------------
+    ! リスタート機能で再開する場合に用いる、出力ファイルを開く手続きです。
+    ! 時系列の出力 (各時刻の値) は、再開時刻までに切り詰めて追記します。
+    ! 最大値の出力は計算の最後にまとめて書き出されるため、常に新規に作ります。
+    ! 途中のファイルで失敗した場合は、その時点で ios を 0 以外にして返します。
+    !   ios: ステータス コード (正常終了なら 0)
+    !   message: 診断メッセージ
+    subroutine open_unst_output_files_restart(ios, message)
+        implicit none
+        integer, intent(out) :: ios
+        character(len=*), intent(out) :: message
+        ! 見出し行を書き出す必要があれば .true.、そうでなければ .false.
+        logical :: header_needed
+
+        call open_restart_series(fh_unit, fh, header_needed, ios, message)
+        if (ios /= 0) return
+        call open_restart_fresh(fhmx_unit, fhmx, ios, message)
+        if (ios /= 0) return
+        call open_restart_series(fuum_unit, fuum, header_needed, ios, message)
+        if (ios /= 0) return
+        call open_restart_series(fvvm_unit, fvvm, header_needed, ios, message)
+        if (ios /= 0) return
+        call open_restart_fresh(fuumx_unit, fuumx, ios, message)
+        if (ios /= 0) return
+        call open_restart_fresh(fvvmx_unit, fvvmx, ios, message)
+        if (ios /= 0) return
+        call open_restart_series(fstorage_unit, fstorage, header_needed, ios, message)
+        if (ios /= 0) return
+        call open_restart_series(fq_unit, fq, header_needed, ios, message)
+        if (ios /= 0) return
+
+        if(paddydam==1) then
+            call open_restart_series(fdhp_unit, fdhp, header_needed, ios, message)
+            if (ios /= 0) return
+            call open_restart_series(fpaddyh_unit, fpaddyh, header_needed, ios, message)
+            if (ios /= 0) return
+            call open_restart_series(fpaddyq_unit, fpaddyq, header_needed, ios, message)
+            if (ios /= 0) return
+        endif
+
+        if(d1riv==1) then
+            call open_restart_series(fd1out_unit, fd1out, header_needed, ios, message)
+            if (ios /= 0) return
+            if (header_needed) write(fd1out_unit, '(A)') &
+                '  rid     kp(m)     wl(m)  depth(m)   q(m3/s) velo(m/s)  subq(m3)  area(m2)'
+            call open_restart_fresh(fd1mx_unit, fd1mx, ios, message)
+            if (ios /= 0) return
+            write(fd1mx_unit, '(A)') &
+                '  rid     kp(m)     wl(m)  depth(m)   q(m3/s) velo(m/s)  subq(m3)'
+        endif
+
+    end subroutine open_unst_output_files_restart
+
+    !-----------------------------------------
+    ! Open a time series file (restart)
+    !-----------------------------------------
+    ! 時系列の出力ファイルを、リスタート機能で再開する場合の方法で開きます。
+    !   unit_num: 開いた装置番号
+    !   path: 出力ファイルのパス
+    !   header_needed: 見出し行を書き出す必要があれば .true.、そうでなければ .false.
+    !   ios: ステータス コード (正常終了なら 0)
+    !   message: 診断メッセージ
+    subroutine open_restart_series(unit_num, path, header_needed, ios, message)
+        use unst_restart_write, only : restart_write_open_series
+        implicit none
+        integer, intent(out) :: unit_num
+        character(len=*), intent(in) :: path
+        logical, intent(out) :: header_needed
+        integer, intent(out) :: ios
+        character(len=*), intent(out) :: message
+
+        call restart_write_open_series(unit_num, path, header_needed, ios, message)
+        if (ios /= 0) then
+            message = 'failed to open the output file for restart "' // trim(path) // &
+                       '": ' // trim(message)
+        endif
+    end subroutine open_restart_series
+
+    !-----------------------------------------
+    ! Open a maximum value file (restart)
+    !-----------------------------------------
+    ! 最大値の出力ファイルを、リスタート機能で再開する場合の方法で新規に開きます。
+    !   unit_num: 開いた装置番号
+    !   path: 出力ファイルのパス
+    !   ios: ステータス コード (正常終了なら 0)
+    !   message: 診断メッセージ
+    subroutine open_restart_fresh(unit_num, path, ios, message)
+        use unst_restart_write, only : restart_write_open_fresh
+        implicit none
+        integer, intent(out) :: unit_num
+        character(len=*), intent(in) :: path
+        integer, intent(out) :: ios
+        character(len=*), intent(out) :: message
+
+        call restart_write_open_fresh(unit_num, path, ios, message)
+        if (ios /= 0) then
+            message = 'failed to open the output file for restart "' // trim(path) // &
+                       '": ' // trim(message)
+        endif
+    end subroutine open_restart_fresh
+
     !-------------------
     ! Close Output file
     !-------------------
-    subroutine close_unst_output_files
+    subroutine close_unst_output_files()
         implicit none
 
         close(fh_unit)
@@ -145,7 +266,7 @@ contains
     end subroutine close_unst_output_files
 
 end module unst_write_procedures
-    
+
 !=====================
 ! Output Main Process
 !=====================
@@ -158,11 +279,11 @@ contains
     !--------------------
     ! Display Indication
     !--------------------
-    subroutine dispwrite
+    subroutine dispwrite()
         implicit none
         integer me
         real(8) sv, sa, saj
-    
+
         ! inundation water level (Former subroutine sumqa (UNST_Sub.f90))  v.1.0.5
         sv = 0.0d0
         sa = 0.0d0
@@ -185,14 +306,14 @@ contains
     !----------------------
     ! Writing Data to File
     !----------------------
-    subroutine diskwrite
+    subroutine diskwrite()
         implicit none
         character(len=20) :: fmt1
         character(len=20) :: fmt2
 
         fmt1 = '(10f15.3)'
         fmt2 = '(10f15.7)'
-    
+
         !$omp parallel
         !$omp sections
         !$omp section
@@ -219,7 +340,7 @@ contains
     !----------------------------
     ! Writing Paddy Data to File
     !----------------------------
-    subroutine paddywrite
+    subroutine paddywrite()
         implicit none
         character(len=20) :: fmt1, fmt2
 
@@ -235,7 +356,8 @@ contains
         call write_paddyarray_data(fpaddyh_unit, pqh, fmt1)
 
         !$omp section
-        call write_paddyarray_data(fpaddyq_unit, totalqp,  fmt2)
+        ! 修正: [m3/ステップ] から流量 [m3/s] に変更（dt2 が可変のため）
+        call write_paddyarray_data(fpaddyq_unit, totalqp/dt2,  fmt2)
         !$omp end sections
         !$omp end parallel
     end subroutine paddywrite
@@ -244,7 +366,7 @@ contains
     ! Maximum depth of inundation written
     ! Maximum water level written
     !-------------------------------------
-    subroutine wrhmax
+    subroutine wrhmax()
         implicit none
         character(len=20) :: fmt1
 

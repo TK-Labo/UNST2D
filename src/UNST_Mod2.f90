@@ -11,8 +11,6 @@ module d1riv_globals_mod
 !----------------
 ! constant param
 !----------------
-real(8), parameter :: rivgg = 9.8d0
-real(8), parameter :: rivpi = 3.14d0
 real(8), parameter :: rivth = 1.0d-3
 real(8), parameter :: thd_1d = 1.0d-4
 real(8), parameter :: tha_1d = 1.0d-6
@@ -43,7 +41,7 @@ real(8), allocatable :: vv_1d(:)           ! velocity
 real(8), allocatable :: q_1d(:)  ! volume
 real(8), allocatable :: a_1d(:), r_1d(:)   ! area, radius
 real(8), allocatable :: b_1d(:), rn_1d(:)  ! width, roughness
-real(8), allocatable :: q_n_1d(:), a_n_1d(:), subq_n_all(:) 
+real(8), allocatable :: q_n_1d(:), a_n_1d(:)
 
 real(8), allocatable :: h_1dmax(:), vv_1dmax(:)  ! max h, vv
 
@@ -93,6 +91,7 @@ real(8), allocatable :: w_alpha_1d(:,:)  ! coef
 real(8), allocatable :: w_angle_1d(:)  ! coef
 ! break(development)
 integer, allocatable :: bktype_1d(:,:)  ! breakpoint flag
+real(8), allocatable :: breach_dx_1d(:,:)  ! breach width in each weir section(1:left, 2:right)
 
 character(len=100) finit, fd1out, fd1mx
 integer fd1out_unit, fd1mx_unit

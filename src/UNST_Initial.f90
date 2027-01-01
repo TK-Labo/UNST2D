@@ -2,7 +2,7 @@
 ! coded by k.kawaike and TK Labo
 ! Released on July 7th 2025
 
-subroutine unst_initiald
+subroutine unst_initiald()
     use unst_globals_mod
     use unst_1d_main
     implicit none
@@ -25,6 +25,13 @@ subroutine unst_initiald
     ! -- 01 mesh data --
     umm = 0.0d0
     vnm = 0.0d0
+    ! 修正: 未初期化だった変数
+    uum = 0.0d0
+    vvm = 0.0d0
+    uummax = 0.0d0
+    vvmmax = 0.0d0
+    uu = 0.0d0
+    vv = 0.0d0
     riv_eq = 0.0d0  ! v.1.0.5
     unst_error_v = 0.0d0  ! v1.0.5
     unst_dis_v = 0.0d0  ! v1.0.5
@@ -88,7 +95,7 @@ subroutine unst_initiald
             mesh_dy = ymesh(limesh(li, 2)) - ymesh(limesh(li, 1))
             dl(li) = sqrt(mesh_dx**2 + mesh_dy**2)
             blink(li) = sqrt((dnox(linode(li, 1)) - dnox(linode(li, 2))) **2 &
-                             + (dnoy(linode(li, 1)) - dnoy(linode(li, 2)) ** 2))
+                             + (dnoy(linode(li, 1)) - dnoy(linode(li, 2)))** 2)  ! 修正: かっこの位置（連成版と同じ）
         endif
     enddo
     !$omp end parallel do
@@ -168,9 +175,10 @@ subroutine unst_initiald
     ! endif
 
     ! option : morido
-    if(mmorid==1) then
+    if(morid==1) then  ! 修正: mmorid（対象link数）ではなく morid（スイッチ）で判定
         !$omp parallel do default(shared),private(li,max_baseo)
         do li = 1, link
+            if(limesh(li,2)==0) cycle  ! 修正: 外周 link は対象外
             if(infl(li)==1) then
                 max_baseo = max(baseo(limesh(li, 1)), baseo(limesh(li, 2)))
                 if(zbbk(li) <= max_baseo) then

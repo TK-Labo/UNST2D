@@ -12,14 +12,14 @@
 # コンパイラと最適化オプションの設定
 #------------------------------------------------------------------------------
 # Fortranコンパイラの指定
-FC = gfortran
-#FC = ifx
+#FC = gfortran
+FC = ifx
 
 # 通常のコンパイルオプション（最適化レベル2、OpenMP有効）
 # gfortran 用
-FFLAGS = -O2 -fopenmp -cpp -ffree-line-length-none
+#FFLAGS = -O2 -fopenmp -cpp -ffree-line-length-none
 # ifx 用
-#FFLAGS = -O2 -qopenmp
+FFLAGS = -O2 -qopenmp
 
 # # デバッグモード用オプション
 # # gfortran 用
@@ -44,11 +44,34 @@ BUILD_DIR = build
 
 # UNST のオブジェクトファイルの取得
 # モジュール オブジェクト
-UNST_MODULE = ${BUILD_DIR}/UNST_Mod.o ${BUILD_DIR}/UNST_Mod2.o ${BUILD_DIR}/UNST_Write.o ${BUILD_DIR}/UNST_Read.o \
- ${BUILD_DIR}/UNST_Read2.o ${BUILD_DIR}/UNST_Sub.o ${BUILD_DIR}/UNST_Sub.o ${BUILD_DIR}/UNST_Riv.o
+UNST_MODULE = ${BUILD_DIR}/UNST_Const.o \
+ ${BUILD_DIR}/UNST_StringUtil.o ${BUILD_DIR}/UNST_FileUtil.o \
+ ${BUILD_DIR}/UNST_SortUtil.o \
+ ${BUILD_DIR}/UNST_Mod.o ${BUILD_DIR}/UNST_Mod2.o \
+ ${BUILD_DIR}/UNST_RestartWrite.o \
+ ${BUILD_DIR}/UNST_Write.o ${BUILD_DIR}/UNST_Read.o \
+ ${BUILD_DIR}/UNST_Elements.o \
+ ${BUILD_DIR}/UNST_Read2.o ${BUILD_DIR}/UNST_Sub.o \
+ ${BUILD_DIR}/UNST_Weir.o ${BUILD_DIR}/UNST_BreachKernel.o \
+ ${BUILD_DIR}/UNST_BreachRead.o ${BUILD_DIR}/UNST_BreachWrite.o \
+ ${BUILD_DIR}/UNST_Breach.o \
+ ${BUILD_DIR}/UNST_RestartRead.o ${BUILD_DIR}/UNST_Restart.o \
+ ${BUILD_DIR}/UNST_Riv.o
 # モジュール以外
-UNST_SOURCES = $(filter-out $(UNST_DIR)/UNST_Mod.f90 $(UNST_DIR)/UNST_Mod2.f90 $(UNST_DIR)/UNST_Write.f90 \
- $(UNST_DIR)/UNST_Read.f90 $(UNST_DIR)/UNST_Read2.f90 $(UNST_DIR)/UNST_Sub.f90 $(UNST_DIR)/UNST_Riv.f90 \
+UNST_SOURCES = $(filter-out \
+ $(UNST_DIR)/UNST_Const.f90 \
+ $(UNST_DIR)/UNST_StringUtil.f90 $(UNST_DIR)/UNST_FileUtil.f90 \
+ $(UNST_DIR)/UNST_SortUtil.f90 \
+ $(UNST_DIR)/UNST_Mod.f90 $(UNST_DIR)/UNST_Mod2.f90 \
+ $(UNST_DIR)/UNST_Elements.f90 \
+ $(UNST_DIR)/UNST_RestartWrite.f90 \
+ $(UNST_DIR)/UNST_Write.f90 \
+ $(UNST_DIR)/UNST_Read.f90 $(UNST_DIR)/UNST_Read2.f90 $(UNST_DIR)/UNST_Sub.f90 \
+ $(UNST_DIR)/UNST_Weir.f90 $(UNST_DIR)/UNST_BreachKernel.f90 \
+ $(UNST_DIR)/UNST_BreachRead.f90 $(UNST_DIR)/UNST_BreachWrite.f90 \
+ $(UNST_DIR)/UNST_Breach.f90 \
+ $(UNST_DIR)/UNST_RestartRead.f90 $(UNST_DIR)/UNST_Restart.f90 \
+ $(UNST_DIR)/UNST_Riv.f90 \
  $(UNST_DIR)/UNST_Main.f90 ,\
  $(wildcard $(UNST_DIR)/*$(FSUFFIX)))
 UNST_OBJECTS = $(UNST_MODULE)

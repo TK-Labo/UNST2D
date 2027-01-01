@@ -23,6 +23,7 @@
 !--------------------------------------------------------------------------
 module unst_cal_sub
     use unst_globals_mod
+    use physics_constants_mod, only : gg => gravitational_acceleration
     use, intrinsic :: ieee_arithmetic
     implicit none
 
@@ -39,17 +40,17 @@ contains
 !   hhe: linkに隣接するmesh(2)の水位/water level of the mesh(2) adjacent to the link
 !   hhw: linkに隣接するmesh(1)の水位/water level of the mesh(1) adjacent to the link
 !   hhep: linkに隣接するmesh(1)の有効水深(水深-移動限界水深th)/
-!         effective depth of mesh (2) adjacent to the link 
+!         effective depth of mesh (2) adjacent to the link
 !          (depth - limit depth of movement th)
 !   hhwp: linkに隣接するmesh(1)の有効水深(水深-移動限界水深th)/
-!         effective depth of mesh (1) adjacent to the link 
+!         effective depth of mesh (1) adjacent to the link
 !          (depth - limit depth of movement th)
 !   hhan: linkに隣接する2つのmeshの水位(水深)差/
-!         the difference in water level (depth) between two meshes 
+!         the difference in water level (depth) between two meshes
 !          adjacent to the link
 !   sgn: positive and negative
 !   hh1: linkに隣接するmeshの高い方の水位と高い方の標高値の差/
-!        the difference between the highest water level and 
+!        the difference between the highest water level and
 !         the highest elevation value of the meshes adjacent to the link
 !   u11: 対流項/convective term
 !   v11: 対流項/convective term
@@ -58,7 +59,7 @@ contains
 !   sqx: sqrt(uu**2 + vv**2)
 !   ram: 摩擦項/friction term
 !---------------------------------------------------------------------------------
-subroutine flux
+subroutine flux()
     implicit none
     real(8) hhe, hhw, hhep, hhwp, hhan, sgn, hh1 !Discontinuous(Drop formula, Overflow formula)
     real(8) u11, v11, u13, v13, sqx, ram !Continuous
@@ -67,10 +68,12 @@ subroutine flux
     real(8) b, h1, h2, uvmn, vol1, vol2
     real(8) vr_hl, vr_u, vr_v
     real(8) dep1, dep2  ! v1.0.5.1
+    logical lridge      ! paddy ridge
 
     !$omp parallel do default(shared) &
     !$omp private(hhe, hhw, hhep, hhwp, hhan, sgn, hh1, u11, v11, u13, v13, sqx, ram, li, k, me1, me2) &
-    !$omp private(b, h1, h2, uvmn, vol1, vol2, vr_hl, vr_u, vr_v, lime1, lime2, dep1, dep2, li2)
+    !$omp private(b, h1, h2, uvmn, vol1, vol2, vr_hl, vr_u, vr_v, lime1, lime2, dep1, dep2, li2) &
+    !$omp private(lridge)
   do li = 1, link
     lime1 = limesh(li, 1)  ! v1.0.5.1
     lime2 = limesh(li, 2)  ! v1.0.5.1
@@ -128,6 +131,19 @@ subroutine flux
         lhan(li) = 1
         cycle
     endif
+    endif
+
+    ! paddy field ridge (畦) as line embankment  改良版
+    !   ・paddyid 単位で発生（paddy_ridge_init で前処理）
+    !   ・水面の連続/不連続によらず常に畦天端からの越流で評価
+    !   ・天端は水田側（平均）標高 + lh で、非水田メッシュ側に置かれない
+    !   ※ 計算本体は UNST_Elements.f90 の paddy_ridge_flux
+    if (paddydam == 1) then
+        call paddy_ridge_flux(li, lime1, lime2, hhe, hhw, lridge)
+        if (lridge) then
+            lhan(li) = 1
+            cycle
+        endif
     endif
 
     ! when the water surface is not continuous
@@ -348,9 +364,10 @@ end subroutine flux
 !   rr: meshの降水量(mm)/mesh rainfall(mm)
 !   q(mesh): meshの流量/mesh q
 !-------------------------------------------------------------------------------------
-subroutine suisin
+subroutine suisin()
     implicit none
-    integer me, k, ii, it, ilt, nn, ct, nt
+    integer me, k, ii, it, ilt
+    integer nshift      ! 排水路遅延: 今ステップで経過した秒数
     real(8) f, sumf, rr    !Equation of Continuity
     real(8), allocatable :: q(:)
     real(8) tmp_wl
@@ -365,12 +382,15 @@ subroutine suisin
     it = int(unsttime/dtrain) + 1
 
     if(drainarea==1) vol = 0.0d0
-    if(drainarea==1) vol_dr = 0.0d0
-    ct = int(unsttime / (dt2+0.000001d0))
-    nt = int((unsttime + (dt2+0.000001d0)) / (dt2+0.000001d0))
+    ! 修正: vol_dr は draininitiald で設定する排水能力[m3/s]のため毎ステップ0にしない
+    ! 排水路遅延: 遅延バッファは 1 要素 = 1 秒。今ステップで経過した秒数を求める
+    ! （旧: ct/nt は常に異なり、毎ステップ 1 要素進んでいた → dt2=1.0 のときのみ正確）
+    ! （計算本体は UNST_Elements.f90 の paddy_update_clock）
+    nshift = 0
+    if (paddydam==1 .or. drainarea==1) call paddy_update_clock(unsttime, dt2, nshift)
 
     !$omp parallel do default(shared) &
-    !$omp private(f,sumf,k,me,ilt,nn,tmp_wl,rr, meli) &
+    !$omp private(f,sumf,k,me,ii,ilt,tmp_wl,rr, meli) &
     !$omp reduction(+:unst_tmp_error)
     do me = 1, mesh
         if(inf(me) == 0) cycle
@@ -416,6 +436,10 @@ subroutine suisin
             if(unsth(me) >= etp(paddyid(me))*dt2) then
                 unsth(me) = unsth(me) - etp(paddyid(me))*dt2
                 q(me) = q(me) - (etp(paddyid(me))*dt2 * smesh(me))
+            elseif(unsth(me) > 0.0d0) then
+                ! 改良: 水深が1ステップ分の減水深未満なら残りを全て減水させる
+                q(me) = q(me) - unsth(me) * smesh(me)
+                unsth(me) = 0.0d0
             endif
         endif
 
@@ -429,21 +453,15 @@ subroutine suisin
         ! added by k.yamamura
         if(drainarea==1) then
         if(inf_dr(me)>0) then
-                if(unsth(me)*smesh(me)<=vol_dr(me)*dt2) then
-                    vol(me) = 0.0d0
-                else
-                    vol(me) = vol_dr(me)*dt2
-                    unsth(me) = (unsth(me)*smesh(me) - vol(me)) / smesh(me)
-                endif
+                ! 修正: 排水能力未満の水量でも、残っている水量を排水する
+                vol(me) = min(unsth(me)*smesh(me), vol_dr(me)*dt2)
+                unsth(me) = (unsth(me)*smesh(me) - vol(me)) / smesh(me)
                 !Time-delayed discharge to the outlet point
-                !$omp critical
-                ilt = tripTime(me)
-                if(ilt>0) then
-                    do nn = 1, dr_no
-                        dhj(ilt,nn) = dhj(ilt,nn) + vol(me)
-                    enddo
-                endif
-                !$omp end critical
+                ! 改良: 遅延0秒でも水量を失わないよう 1 以上、バッファ長以下に制限
+                ilt = min(max(tripTime(me), 1), size(dhj, 1))
+                ! 修正: 全排水先ではなく、自メッシュの排水区の排水先 (inf_dr) にのみ加算
+                !$omp atomic
+                dhj(ilt, inf_dr(me)) = dhj(ilt, inf_dr(me)) + vol(me)
         endif
         endif
 
@@ -477,11 +495,11 @@ subroutine suisin
     unst_error_v = unst_error_v + unst_tmp_error*0.5d0  ! v.1.0.5
 
     ! calculate paddy field dam outflow
-    if (paddydam==1) call paddyflow
-    if (ct /= nt .and. paddydam==1) call timedelay_paddyflow
+    if (paddydam==1) call paddyflow()
+    if (nshift > 0 .and. paddydam==1) call timedelay_paddyflow()
 
     ! calculate sewerage and fields outflow
-    if (ct /= nt .and. drainarea==1)  call drainflow
+    if (nshift > 0 .and. drainarea==1)  call drainflow()
 
     deallocate(q)
 
@@ -583,7 +601,7 @@ end subroutine velocity
 !-------------------------
 ! Replace (Update) data
 !-------------------------
-subroutine replace
+subroutine replace()
     implicit none
     integer li, me
 
@@ -606,7 +624,7 @@ end subroutine replace
 !--------------------------------------
 ! Culculate inflow on the boundares
 !--------------------------------------
-subroutine lkyokai
+subroutine lkyokai()
     implicit none
     real(8) s_qin ! UNST-2D original
     integer j, ii
@@ -655,10 +673,10 @@ end subroutine lkyokai
 !----------------------------------
 subroutine unst_infilt(me)
     implicit none
-    
+
     real(8) unst_gampt_ff_temp
     integer me
-    
+
     unst_gampt_f(me) = 0.d0
     unst_gampt_ff_temp = unst_gampt_ff(me)
     if( unst_gampt_ff_temp .le. 0.01d0 ) unst_gampt_ff_temp = 0.01d0
@@ -668,21 +686,23 @@ subroutine unst_infilt(me)
     unst_gampt_f(me) = unst_ksv(me) * (1.d0 + unst_faif(me) * unst_gammaa(me) / unst_gampt_ff_temp)
 
     ! unst_gampt_f(me) : infiltration capacity -> infiltration rate [m/s]
-    if( unst_gampt_f(me) .ge. unsth(me) / unstdt ) unst_gampt_f(me) = unsth(me) / unstdt
+    ! 修正: 可変時間刻みに対応するため unstdt ではなく実際の時間刻み dt2 を使用
+    if( unst_gampt_f(me) .ge. unsth(me) / dt2 ) unst_gampt_f(me) = unsth(me) / dt2
 
     ! unst_gampt_ff should not exceeds a certain level
     if( unst_infilt_limit(me) .ge. 0.d0 .and. unst_gampt_ff(me) .ge. unst_infilt_limit(me) ) unst_gampt_f(me) = 0.d0
 
     ! update unst_gampt_ff [m]
-    unst_gampt_ff(me) = unst_gampt_ff(me) + unst_gampt_f(me) * unstdt
+    ! 修正: 1ステップに2回（RK2の2段）呼ばれるため、累積浸透量は 1/2 ずつ加算する
+    unst_gampt_ff(me) = unst_gampt_ff(me) + 0.5d0 * unst_gampt_f(me) * dt2
 
     ! hs : hs - infiltration rate * dt [m]
-    unsth(me) = unsth(me) - unst_gampt_f(me) * unstdt
+    unsth(me) = unsth(me) - unst_gampt_f(me) * dt2
     if( unsth(me) .le. 0.d0 ) unsth(me) = 0.d0
-    
+
 end subroutine unst_infilt
 
-subroutine limit_front
+subroutine limit_front()
     integer me, li, k
     ! flow flux(velocity) ahead of the flood inundation front set
     !$omp parallel do default(shared),private(me,li,k)
@@ -699,14 +719,14 @@ subroutine limit_front
     !$omp end parallel do
 end subroutine limit_front
 
-subroutine unstdt_adapt
+subroutine unstdt_adapt()
     integer me, k, li
     real(8) tmp_sp, tmp_unstdt, tmp_mindt, nowdt
 
     nowdt = dt2
     tmp_mindt = unstdt
     tmp_unstdt = dt2
-    !$omp parallel do default(shared), private(me, k, li, tmp_sp, tmp_unstdt), reduction(min: tmp_mindt) 
+    !$omp parallel do default(shared), private(me, k, li, tmp_sp, tmp_unstdt), reduction(min: tmp_mindt)
     do me = 1, mesh
         if(unsth(me)>th) then
             tmp_sp = 1.0d-4
@@ -726,14 +746,14 @@ subroutine unstdt_adapt
 
     if(d1riv==1) dt2 = min(dt2, nowdt)
 
-    if(unsttime+dt2>=next_disp_t) then
+    if(unsttime+dt2>=next_disp_t-1.0d-6) then
         dt2 = max(next_disp_t - unsttime, 1.0d-6)
         disp_flag = .true.
         next_disp_t = next_disp_t + dpout
     else
         disp_flag = .false.
     endif
-    if(unsttime+dt2>=next_disk_t) then
+    if(unsttime+dt2>=next_disk_t-1.0d-6) then
         dt2 = max(next_disk_t - unsttime, 1.0d-6)
         disk_flag = .true.
         next_disk_t = next_disk_t + dkout

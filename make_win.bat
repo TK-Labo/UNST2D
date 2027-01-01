@@ -1,7 +1,7 @@
 @echo off
 setlocal enabledelayedexpansion
 REM==============================================================================
-REM RRI-UNST連携モデル用make.bat (Windows)
+REM UNST2D 用 make.bat (Windows)
 REM
 REM 使い方:
 REM   .\make_win.bat        : プログラムをコンパイルして実行ファイルを生成
@@ -39,7 +39,7 @@ REM ビルド用ディレクトリ (中間ファイルの出力先)
 set BUILD_DIR=build
 
 REM モジュールが含まれるファイル名(拡張子なし) - コンパイル順序に注意
-set UNST_MODULE_FNAME=UNST_Mod UNST_Mod2 UNST_Write UNST_Read UNST_Read2 UNST_Sub UNST_Riv
+set UNST_MODULE_FNAME=UNST_Const UNST_StringUtil UNST_FileUtil UNST_SortUtil UNST_Mod UNST_Mod2 UNST_Elements UNST_RestartWrite UNST_Write UNST_Read UNST_Read2 UNST_Sub UNST_Weir UNST_BreachKernel UNST_BreachRead UNST_BreachWrite UNST_Breach UNST_RestartRead UNST_Restart UNST_Riv
 
 REM メインプログラムが含まれるファイル名(拡張子なし)
 set MAIN_FNAME=UNST_Main
@@ -48,7 +48,7 @@ REM 除外対象ファイル名
 REM set EXCLUDE_FNAME=
 
 REM 実行ファイル名
-set TARGET=unst.exe
+set TARGET=UNST2D.exe
 
 REM -------------------------------------------
 REM  STAGE-0 : ディレクトリ準備
@@ -88,12 +88,12 @@ echo STAGE-2 Compiling UNST Sources
 for %%f in (%UNST_DIR%\*%FSUFFIX%) do (
     set skip=false
     set fname=%%~nf
-    
-    REM モジュールファイルはスキップ
-    for %%m in (%UNST_MODULE_FNAME%) do (
+
+    REM モジュールファイルとメインプログラムはスキップ
+    for %%m in (%UNST_MODULE_FNAME% %MAIN_FNAME%) do (
         if /I "!fname!"=="%%m" set skip=true
     )
-    
+
     if "!skip!"=="false" (
         echo [Compiling] %%f
         if /I "%COMPILER%"=="gfortran" (
